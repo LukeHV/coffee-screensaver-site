@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Café Screensaver</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Fraunces:opsz,wght@9..144,400;9..144,600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: slow, warm, late-night café; a screensaver you want to poke.
+   IDEA: a lo-fi espresso bar run by little ghosts; one scroll-driven intensity dial sets their pace,
+   from lazy (you direct them) to insane (a super ghost takes charge).
+   COLOUR and TYPE: espresso and cream by day, dusk purple, mint and coral at night; Caveat + Fraunces.
+   LAYOUT: canvas fills the screen; sound controls top-right, the dial bottom-right; UI fades when idle. */
+:root{color-scheme:dark;--ink:#f6ecdf;--chalk:#f3efe6;--board:#262826;--wood:#6f4a2c}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;background:#1a0f0a;color:var(--ink);font:16px/1.5 Fraunces,Georgia,serif}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+.grain{position:fixed;inset:0;pointer-events:none;opacity:.05;mix-blend-mode:overlay;background-size:128px 128px;image-rendering:pixelated}
+.vignette{position:fixed;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,transparent 55%,rgba(10,5,2,.5) 100%)}
+.ui{transition:opacity 1s}
+.controls{position:fixed;top:clamp(10px,2vw,24px);right:clamp(10px,2vw,24px);display:flex;gap:8px}
+button{font:600 14px/1 Fraunces,Georgia,serif;color:var(--ink);background:rgba(30,17,10,.7);border:1px solid rgba(246,236,223,.25);border-radius:999px;min-height:44px;padding:0 16px;cursor:pointer;backdrop-filter:blur(6px);transition:background .2s,border-color .2s}
+button:hover{background:rgba(70,40,22,.85);border-color:rgba(246,236,223,.5)}
+button:focus-visible{outline:2px solid #ffb36b;outline-offset:2px}
+button[aria-pressed=true]{background:#f6ecdf;color:#2a160b}
+.toast{position:fixed;left:50%;top:18%;transform:translate(-50%,-10px);padding:12px 22px;border-radius:14px;background:#f6ecdf;color:#2a160b;font:600 18px/1.3 Fraunces,Georgia,serif;box-shadow:0 12px 30px rgba(0,0,0,.4);opacity:0;pointer-events:none;transition:opacity .4s,transform .4s;text-align:center}
+.toast.show{opacity:1;transform:translate(-50%,0)}
+body.idle{cursor:none}body.idle .ui{opacity:0;pointer-events:none}
+.controls{flex-wrap:wrap;justify-content:flex-end;max-width:calc(100vw - 20px)}
+.tip{position:fixed;left:0;top:0;pointer-events:none;padding:6px 10px;border-radius:8px;background:rgba(22,15,32,.88);color:#f6ecdf;font:600 13px/1.3 Fraunces,Georgia,serif;white-space:nowrap;z-index:5;box-shadow:0 6px 16px rgba(0,0,0,.35)}
+.ticket{position:fixed;left:clamp(10px,2vw,24px);bottom:clamp(8px,1.5vw,18px);width:min(500px,calc(100vw - 20px));padding:10px 16px 8px;background:#fbf6ec;color:#2a1c18;border-radius:3px 3px 10px 10px;border:2px solid #3b2116;border-top:4px dashed #c9a988;box-shadow:0 10px 24px rgba(60,25,10,.4);font:13px/1.3 Fraunces,Georgia,serif;transform:rotate(-.6deg);transition:opacity 1s;display:grid;grid-template-columns:auto 1fr;column-gap:16px}
+.tk-head{grid-column:1/-1;font-size:12px;color:#7a5a4a}
+.tk-drink{font:700 28px/1 Caveat,'Comic Sans MS',cursive;margin:0 0 4px}
+.ticket ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:14px;align-self:center}
+.ticket li{display:flex;gap:7px;align-items:baseline;padding:1px 0}
+.ticket li::before{content:'';flex:none;width:11px;height:11px;border:1.5px solid #8a6a5a;border-radius:3px;transform:translateY(1px)}
+.ticket li.done{color:#9a8a80;text-decoration:line-through}
+.ticket li.done::before{background:#6f9f78;border-color:#6f9f78}
+.ticket li.warn{color:#b4483a;grid-column:1/-1}
+.ticket li.warn::before{border-color:#b4483a}
+.tk-hint{grid-column:1/-1;margin-top:5px;font:italic 12px/1.3 Fraunces,Georgia,serif;color:#7a5a4a}
+.tk-foot{grid-column:1/-1;display:flex;justify-content:space-between;gap:8px;margin-top:6px;padding-top:5px;border-top:1px dashed #d8c9b4;font-size:12px;color:#7a5a4a}
+body.idle .ticket{opacity:.8}
+body.auto .ticket{display:none}
+body[data-view=bar]{background:#1f1834}
+@media(max-width:700px){.ticket{grid-template-columns:1fr}.ticket ul{grid-template-columns:1fr}.tk-drink{font-size:24px}}
+@media(max-width:600px){.controls button{padding:0 12px}}
+/* intensity dial: a pill that pops open into a tick scale while you scroll, then tucks itself away */
+.intensity{position:fixed;right:clamp(10px,2vw,24px);bottom:clamp(10px,2vw,22px);width:216px;height:46px;border-radius:999px;background:rgba(22,13,30,.74);border:1px solid rgba(246,236,223,.2);box-shadow:0 10px 28px rgba(0,0,0,.4);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);overflow:hidden;cursor:ew-resize;touch-action:none;user-select:none;-webkit-user-select:none;transition:width .55s cubic-bezier(.2,1.35,.35,1),height .55s cubic-bezier(.2,1.35,.35,1),border-radius .4s,box-shadow .4s,opacity 1s;z-index:4}
+.intensity.open{width:min(400px,calc(100vw - 20px));height:94px;border-radius:28px}
+.intensity:focus-visible{outline:2px solid #ffb36b;outline-offset:3px}
+.int-label{position:absolute;left:0;right:0;top:0;height:44px;display:flex;align-items:center;justify-content:center;gap:8px;font:600 13px/1 Fraunces,Georgia,serif;color:#f6ecdf;pointer-events:none;transition:height .45s cubic-bezier(.2,1.2,.35,1)}
+.intensity.open .int-label{height:34px}
+.int-k{font-size:11px;letter-spacing:.14em;text-transform:uppercase;opacity:.6}
+#intName{color:#ffd23f;font-weight:700;font-size:15px;display:inline-block}
+#intName.pop{animation:intpop .45s cubic-bezier(.2,1.6,.4,1)}
+@keyframes intpop{from{transform:scale(1.35)}to{transform:scale(1)}}
+#intDial{position:absolute;top:auto;left:0;right:0;bottom:8px;width:100%;height:46px;opacity:0;transform:scaleX(.6);transition:opacity .3s,transform .5s cubic-bezier(.2,1.35,.35,1);-webkit-mask-image:linear-gradient(90deg,transparent,#000 18%,#000 82%,transparent);mask-image:linear-gradient(90deg,transparent,#000 18%,#000 82%,transparent)}
+.intensity.open #intDial{opacity:1;transform:none}
+/* the chevrons either side breathe outward to say "scroll me" */
+.int-side{position:absolute;top:0;height:44px;display:flex;align-items:center;font:700 16px/1 Fraunces,Georgia,serif;color:#ffd23f;opacity:.55;pointer-events:none;transition:opacity .3s}
+.int-side.l{left:14px;animation:nudgeL 2.4s ease-in-out infinite}.int-side.r{right:14px;animation:nudgeR 2.4s ease-in-out infinite}
+.intensity.open .int-side{opacity:0}
+@keyframes nudgeL{0%,60%,100%{transform:translateX(0)}30%{transform:translateX(-4px)}}
+@keyframes nudgeR{0%,60%,100%{transform:translateX(0)}30%{transform:translateX(4px)}}
+.intensity.lazy #intName{color:#bfd0ff}
+.intensity.insane{box-shadow:0 0 0 1px rgba(255,95,162,.7),0 0 26px rgba(255,95,162,.45);animation:throb 1.1s ease-in-out infinite}
+.intensity.insane #intName{color:#ff7ab3}
+@keyframes throb{50%{box-shadow:0 0 0 1px rgba(255,95,162,.9),0 0 40px rgba(255,95,162,.7)}}
+body.lazy canvas{cursor:default}
+@media(max-width:900px){.intensity{right:50%;transform:translateX(50%);bottom:auto;top:70px}}
+@media(max-width:620px){.intensity{top:122px}}
+.sp{width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;padding:22px 24px 20px;border:2px solid #3b2116;border-radius:14px;background:#fbf6ec;color:#2a1c18;font:15px/1.5 Fraunces,Georgia,serif;box-shadow:0 20px 50px rgba(20,8,4,.55)}
+.sp::backdrop{background:rgba(20,10,30,.55);backdrop-filter:blur(3px)}
+.sp h2{margin:0 0 8px;font:700 32px/1.1 Caveat,'Comic Sans MS',cursive}
+.sp ol{padding-left:22px;margin:8px 0}.sp li{margin:0 0 10px}
+.sp a{color:#1a7f4a;font-weight:600}
+.sp code{font:13px/1.3 ui-monospace,Menlo,monospace;background:#efe4d2;padding:4px 7px;border-radius:6px;overflow-wrap:anywhere}
+.sp-row{display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap}
+.sp input{flex:1;min-width:0;width:100%;font:14px/1.3 ui-monospace,Menlo,monospace;padding:10px 12px;border:1.5px solid #b89a80;border-radius:10px;background:#fff;color:#2a1c18}
+.sp input:focus{outline:2px solid #1ed760;outline-offset:1px}
+.sp button{background:#1ed760;color:#10240f;border-color:#138a3e;backdrop-filter:none;flex:none}
+.sp button:hover{background:#3be477;border-color:#0f6e31}
+.sp .sp-mini{min-height:32px;padding:0 12px;font-size:13px;background:#efe4d2;color:#2a1c18;border-color:#b89a80}
+.sp .sp-ghost{background:transparent;color:#7a5a4a;border-color:#c9b29c}
+.sp .sp-ghost:hover{background:#efe4d2}
+.sp-x{position:absolute;top:10px;right:10px;min-height:36px;width:36px;padding:0;font-size:22px!important;background:transparent!important;color:#7a5a4a!important;border-color:transparent!important}
+.sp-status{margin:0 0 10px;padding:8px 12px;border-radius:10px;background:#e6f7ec;color:#14532d}
+.sp-fine{font-size:13px;color:#7a5a4a;margin:8px 0 0}
+.sp-lab{display:block;font-weight:600;margin:10px 0 6px}
+.sp-actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:14px}
+#musicBtn{max-width:min(320px,60vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#spBtn[aria-pressed=true]{background:#1ed760;color:#10240f;border-color:#138a3e}
+@media (prefers-reduced-motion:reduce){.int-side,.intensity.insane{animation:none}}
+</style>
+</head>
+<body data-view="bar">
+<canvas id="c" aria-label="Animated café scene"></canvas>
+<div class="grain" id="grain"></div>
+<div class="vignette"></div>
+
+<div class="controls ui">
+  <button id="musicBtn" aria-pressed="false" title="Play or stop the record (M)">Record off</button>
+  <button id="nextBtn" title="Next record, or next track on Spotify (N)">Next</button>
+  <button id="spBtn" aria-pressed="false" title="Play Spotify on the turntable">Spotify</button>
+  <button id="soundBtn" aria-pressed="false" title="Mute all sound">Mute</button>
+  <button id="fsBtn" title="Fullscreen (F)">Fullscreen</button>
+</div>
+<div class="intensity ui" id="intensity" role="slider" tabindex="0" aria-label="Intensity: how fast the ghosts work. Scroll to change." aria-valuemin="0" aria-valuemax="5">
+  <span class="int-side l" aria-hidden="true">&lsaquo;</span><span class="int-side r" aria-hidden="true">&rsaquo;</span>
+  <div class="int-label"><span class="int-k">intensity</span><b id="intName">steady</b></div>
+  <canvas id="intDial" aria-hidden="true"></canvas>
+</div>
+<section class="ticket" aria-live="polite" aria-label="Current order">
+  <div class="tk-head" id="tkName">Nobody yet</div>
+  <div class="tk-drink" id="tkDrink">Waiting for customers</div>
+  <ul id="tkSteps"></ul>
+  <div class="tk-hint">Click a ghost, then what it should do (or drag it there).</div>
+  <div class="tk-foot"><span id="tkServed">0 served</span><span id="tkTips">$0.00 in tips</span></div>
+</section>
+<div class="tip" id="tip" hidden></div>
+<dialog class="sp" id="spDlg" aria-labelledby="spTitle">
+  <h2 id="spTitle">Spotify on the turntable</h2>
+  <p class="sp-status" id="spStatus" hidden></p>
+  <div id="spSetup">
+    <p>The turntable can play your Spotify through this browser. It needs Spotify Premium and a free developer app of your own (two minutes, once):</p>
+    <ol>
+      <li>Open the <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener">Spotify developer dashboard</a>, sign in and press <b>Create app</b>. Any name and description will do.</li>
+      <li>Add this <b>Redirect URI</b>: <span class="sp-row"><code id="spRedirect"></code><button type="button" class="sp-mini" id="spCopy">Copy</button></span></li>
+      <li>Under “Which API/SDKs are you planning to use?”, tick <b>Web API</b> and <b>Web Playback SDK</b>, then save.</li>
+      <li>Paste the app’s <b>Client ID</b> here: <span class="sp-row"><input id="spCid" autocomplete="off" spellcheck="false" placeholder="32 letters and numbers"><button type="button" id="spConnect">Connect</button></span></li>
+    </ol>
+    <p class="sp-fine">You sign in on Spotify’s own page. This page only keeps a sign-in token in this browser, and never sees your password.</p>
+  </div>
+  <div id="spOn" hidden>
+    <p id="spState"></p>
+    <label class="sp-lab" for="spUri">Play this when the Spotify record goes on (optional)</label>
+    <input id="spUri" autocomplete="off" spellcheck="false" placeholder="Paste a playlist, album or track link">
+    <p class="sp-fine">Leave it empty to carry on with whatever you last played. You can also pick “Café turntable” as the device in any Spotify app.</p>
+    <div class="sp-actions"><button type="button" id="spPlay">Put the Spotify record on</button><button type="button" class="sp-ghost" id="spOff">Disconnect</button></div>
+  </div>
+  <button type="button" class="sp-x" id="spClose" aria-label="Close">×</button>
+</dialog>
+<div class="toast" id="toast"></div>
+
+<script>
+{const g=document.createElement('canvas'),gc=g.getContext('2d');g.width=g.height=128;const im=gc.createImageData(128,128);for(let i=0;i<im.data.length;i+=4){const v=Math.random()*255;im.data[i]=im.data[i+1]=im.data[i+2]=v;im.data[i+3]=255;}gc.putImageData(im,0,0);document.getElementById('grain').style.backgroundImage=`url(${g.toDataURL()})`;}
+</script>
+<script src="js/core.js?v=14"></script>
+<script src="js/audio.js?v=14"></script>
+<script src="js/music.js?v=14"></script>
+<script src="js/intensity.js?v=14"></script>
+<script src="js/bar.js?v=14"></script>
+<script src="js/spotify.js?v=14"></script>
+<script src="js/main.js?v=14"></script>
+</body>
+</html>
